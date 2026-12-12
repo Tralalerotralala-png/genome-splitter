@@ -1,0 +1,8 @@
+# Synthetic fixture only; no personal data
+rsid	chromosome	position	allele1	allele2
+rs200	2	20	C	T
+rs100	1	10	A	A
+rs300	26	30	0	0
+rs150	1	15	G	A
+rs400	23	40	T	T
+

@@ -1,0 +1,13 @@
+/target/
+/genome-derived/
+/smoke-output/
+/debug-output-*/
+*.txt
+!fixtures/*.txt
+*.tsv
+*.vcf
+*.vcf.gz
+*.log
+.env
+.DS_Store
+
