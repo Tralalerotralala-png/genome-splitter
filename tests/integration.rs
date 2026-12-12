@@ -52,3 +52,16 @@ fn malformed_input_fails_loudly() {
     let error = parse_raw_file(&input).expect_err("invalid chromosome must fail");
     assert!(error.to_string().contains("chromosome code 99"));
 }
+
+#[test]
+fn multi_character_alleles_fail_before_writing() {
+    let temp = tempfile::tempdir().expect("tempdir");
+    let input = temp.path().join("bad-allele.txt");
+    fs::write(
+        &input,
+        "rsid\tchromosome\tposition\tallele1\tallele2\nrs1\t1\t1\tAA\tA\n",
+    )
+    .expect("write");
+    let error = parse_raw_file(&input).expect_err("multi-character allele must fail");
+    assert!(error.to_string().contains("single-character allele"));
+}

@@ -56,9 +56,10 @@ pub fn parse_raw_file(path: &Path) -> Result<ParseResult, Error> {
         let position = fields[2].parse::<u64>().map_err(|_| {
             Error::InvalidInput(format!("line {} has invalid position", line_index + 1))
         })?;
-        if fields[0].is_empty() || fields[3].is_empty() || fields[4].is_empty() {
+        if fields[0].is_empty() || fields[3].chars().count() != 1 || fields[4].chars().count() != 1
+        {
             return Err(Error::InvalidInput(format!(
-                "line {} has an empty rsID or allele",
+                "line {} has an empty rsID or a non-single-character allele",
                 line_index + 1
             )));
         }
