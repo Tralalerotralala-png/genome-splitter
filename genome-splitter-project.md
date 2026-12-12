@@ -1,7 +1,7 @@
 # genome-splitter project note
 
 Public source: https://github.com/Tralalerotralala-png/genome-splitter
-Stable release: https://github.com/Tralalerotralala-png/genome-splitter/releases/tag/v0.1.0
+Stable release: https://github.com/Tralalerotralala-png/genome-splitter/releases/tag/v0.1.1
 
 ## Purpose
 
