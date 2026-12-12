@@ -120,13 +120,38 @@ pub fn validate_written_chunks(
                 chunk.filename
             )));
         }
-        for (line_number, line) in text.lines().enumerate().skip(2) {
+        let mut lines = text.lines();
+        let header = lines.next().ok_or_else(|| {
+            Error::Validation(format!("{} is missing its metadata header", chunk.filename))
+        })?;
+        let expected_header = crate::chunk::header_line(
+            &chunk.filename,
+            chunk.chromosome,
+            chunk.start_position,
+            chunk.end_position,
+            chunk.snp_count,
+        )
+        .trim_end()
+        .to_owned();
+        if header != expected_header {
+            return Err(Error::Validation(format!(
+                "{} has a non-deterministic metadata header",
+                chunk.filename
+            )));
+        }
+        if lines.next() != Some("rsid\tchr\tpos\tgt") {
+            return Err(Error::Validation(format!(
+                "{} is missing its four-column header",
+                chunk.filename
+            )));
+        }
+        for (line_number, line) in lines.enumerate() {
             let fields: Vec<_> = line.split('\t').collect();
             if fields.len() != 4 {
                 return Err(Error::Validation(format!(
                     "{} line {} is not four-column TSV",
                     chunk.filename,
-                    line_number + 1
+                    line_number + 3
                 )));
             }
             let chromosome = fields[1].parse::<u8>().map_err(|_| {

@@ -112,7 +112,7 @@ pub fn write_chunks(
     Ok(infos)
 }
 
-fn header_line(
+pub(crate) fn header_line(
     filename: &str,
     chromosome: Chromosome,
     start_position: u64,
