@@ -2,6 +2,14 @@
 /genome-derived/
 /smoke-output/
 /debug-output-*/
+/raw-data/
+/private-genome-*/
+/private-output-*/
+/genome_manifest.json
+/INDEX_genome_chunks.md
+/genome_summary_stats.md
+/beyond_health_traits_extract.txt
+/extended_clinical_pgx_extract.txt
 *.txt
 !fixtures/*.txt
 *.tsv

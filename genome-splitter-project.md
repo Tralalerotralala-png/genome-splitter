@@ -1,21 +1,36 @@
 # genome-splitter project note
 
 Public source: https://github.com/Tralalerotralala-png/genome-splitter
-Stable release: https://github.com/Tralalerotralala-png/genome-splitter/releases/tag/v0.1.1
 
 ## Purpose
 
 `genome-splitter` is a deterministic Rust CLI for AncestryDNA-style
 five-column TSV files. It preserves full rsIDs, sorts records deterministically,
 writes chromosome-pure text chunks capped at 350 KiB by default, extracts two
-labelled research panels, and re-reads its own output to prove row integrity.
+labelled research panels, and validates every output row.
 
 ## Privacy boundary
 
-The public repository contains no raw genome, generated genotype output,
-personal health information, or machine-specific path. Its fixture is
-synthetic. Run the tool only in an isolated local directory and upload derived
-files to Drive after validation.
+The repository contains only generic source code and a synthetic fixture. It
+intentionally contains no raw genome, generated genotype output, run manifest,
+personal health information, input filename, machine-specific path, or per-run
+digest. Run the tool only in an isolated local directory and keep all real
+inputs and outputs outside Git.
+
+## Outputs
+
+Each run writes chromosome chunks, `INDEX_genome_chunks.md`,
+`genome_manifest.json`, `genome_summary_stats.md`,
+`beyond_health_traits_extract.txt`, and
+`extended_clinical_pgx_extract.txt`.
+
+The JSON manifest records the run schema, row count, sorted-record digest, and
+a BLAKE3 digest for every chunk. The validator checks chunk size, UTF-8,
+headers, chromosome purity, row order, row count, and per-chunk digest.
+
+Never commit those outputs, a raw input, or a manifest. The repository's
+`.gitignore` blocks the usual raw and generated-data extensions and directories;
+review `git status` before every commit.
 
 ## Local usage
 
@@ -24,14 +39,5 @@ genome-splitter run <raw-file> <output-dir>
 genome-splitter validate <raw-file> <output-dir>
 ```
 
-Expected outputs are `chr*.txt`, `INDEX_genome_chunks.md`,
-`beyond_health_traits_extract.txt`, `extended_clinical_pgx_extract.txt`, and
-`genome_summary_stats.md`. The research/PGx extract is not medical advice.
-
-## Verification
-
-The repository's CI runs formatting, tests, and clippy with warnings denied.
-The local validator compares every canonical chunk row with the sorted input,
-checks the byte ceiling, and records a stable BLAKE3 digest without publishing
-the genome.
+The research and PGx extracts are informational only and are not medical advice.
 
