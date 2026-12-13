@@ -9,7 +9,7 @@ mod model;
 mod parser;
 mod report;
 
-pub use chunk::{ChunkInfo, ChunkOptions, write_chunks};
+pub use chunk::{ChunkInfo, ChunkOptions, parse_header_line, write_chunks};
 pub use extract::{ExtractionSummary, write_panel_extracts};
 pub use model::{Chromosome, SnpRecord};
 pub use parser::{ParseResult, parse_raw_file};
@@ -18,6 +18,7 @@ pub use report::write_summary_report;
 use std::fs;
 use std::path::{Path, PathBuf};
 
+use serde::Serialize;
 use thiserror::Error;
 
 pub const DEFAULT_MAX_CHUNK_BYTES: usize = 350 * 1024;
@@ -40,7 +41,7 @@ pub struct RunOptions {
     pub write_extracts: bool,
 }
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, Serialize)]
 pub struct RunSummary {
     pub input_name: String,
     pub total_rows: usize,
@@ -48,6 +49,18 @@ pub struct RunSummary {
     pub max_chunk_bytes: usize,
     pub raw_digest: String,
     pub extraction: Option<ExtractionSummary>,
+}
+
+#[derive(Debug, Serialize)]
+struct IntegrityManifest<'a> {
+    schema_version: u8,
+    generator: &'static str,
+    input_filename: &'a str,
+    total_rows: usize,
+    max_chunk_bytes: usize,
+    raw_digest: &'a str,
+    chunks: &'a [ChunkInfo],
+    extraction: Option<&'a ExtractionSummary>,
 }
 
 /// Parse the input and produce every deterministic derived artifact.
@@ -73,6 +86,9 @@ pub fn run(options: &RunOptions) -> Result<RunSummary, Error> {
     } else {
         None
     };
+    let raw_digest = digest_records(&parsed.records);
+    validate_written_chunks(&options.output_dir, &parsed.records, &chunks)?;
+
     write_summary_report(
         &options.output_dir,
         &options.input,
@@ -81,10 +97,7 @@ pub fn run(options: &RunOptions) -> Result<RunSummary, Error> {
         extraction.as_ref(),
     )?;
 
-    let raw_digest = digest_records(&parsed.records);
-    validate_written_chunks(&options.output_dir, &parsed.records, &chunks)?;
-
-    Ok(RunSummary {
+    let summary = RunSummary {
         input_name: options
             .input
             .file_name()
@@ -96,7 +109,9 @@ pub fn run(options: &RunOptions) -> Result<RunSummary, Error> {
         max_chunk_bytes: chunks.iter().map(|c| c.size_bytes).max().unwrap_or(0),
         raw_digest,
         extraction,
-    })
+    };
+    write_manifest(&options.output_dir, &summary, &chunks)?;
+    Ok(summary)
 }
 
 /// Re-read generated chunks and prove that they contain the sorted input exactly once.
@@ -113,7 +128,16 @@ pub fn validate_written_chunks(
     let mut observed = Vec::with_capacity(records.len());
     for chunk in chunks {
         let path = output_dir.join(&chunk.filename);
-        let text = fs::read_to_string(&path)?;
+        let bytes = fs::read(&path)?;
+        let digest = blake3::hash(&bytes).to_hex().to_string();
+        if !chunk.digest.is_empty() && digest != chunk.digest {
+            return Err(Error::Validation(format!(
+                "{} digest changed after writing",
+                chunk.filename
+            )));
+        }
+        let text = String::from_utf8(bytes)
+            .map_err(|_| Error::Validation(format!("{} is not valid UTF-8", chunk.filename)))?;
         if text.len() != chunk.size_bytes {
             return Err(Error::Validation(format!(
                 "{} changed size after writing",
@@ -177,6 +201,27 @@ pub fn validate_written_chunks(
             "chunk records differ from the deterministic sorted input".to_owned(),
         ));
     }
+    Ok(())
+}
+
+fn write_manifest(
+    output_dir: &Path,
+    summary: &RunSummary,
+    chunks: &[ChunkInfo],
+) -> Result<(), Error> {
+    let manifest = IntegrityManifest {
+        schema_version: 1,
+        generator: env!("CARGO_PKG_NAME"),
+        input_filename: &summary.input_name,
+        total_rows: summary.total_rows,
+        max_chunk_bytes: summary.max_chunk_bytes,
+        raw_digest: &summary.raw_digest,
+        chunks,
+        extraction: summary.extraction.as_ref(),
+    };
+    let bytes = serde_json::to_vec_pretty(&manifest)
+        .map_err(|error| Error::Validation(format!("manifest serialization failed: {error}")))?;
+    fs::write(output_dir.join("genome_manifest.json"), bytes)?;
     Ok(())
 }
 

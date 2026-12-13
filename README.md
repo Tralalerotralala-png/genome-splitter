@@ -26,6 +26,7 @@ The output directory contains:
 
 - `chr01_p01.txt` … `chr26_MT_pNN.txt`: compact, searchable chunks;
 - `INDEX_genome_chunks.md`: file table and row-count integrity proof;
+- `genome_manifest.json`: machine-readable run metadata and per-chunk BLAKE3 digests;
 - `beyond_health_traits_extract.txt`: non-clinical trait-oriented panel;
 - `extended_clinical_pgx_extract.txt`: clearly labelled research/PGx panel;
 - `genome_summary_stats.md`: derived counts and panel coverage.
@@ -51,8 +52,9 @@ there are no silent defaults.
 Records are sorted by chromosome, position, rsID, and alleles before writing.
 The writer then re-reads every chunk and compares it with the sorted input.
 The index and summary report both expose the total row count, chunk sum, and
-largest chunk size. A BLAKE3 digest gives automation a stable content check
-without publishing the genome itself.
+largest chunk size. The JSON manifest adds a stable per-chunk BLAKE3 check and
+the sorted-record digest without publishing the genome itself. `validate`
+re-parses chunk metadata and verifies that each header agrees with its data.
 
 ## Development
 

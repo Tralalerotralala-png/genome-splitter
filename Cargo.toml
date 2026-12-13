@@ -2,7 +2,7 @@
 name = "genome-splitter"
 version = "0.1.0"
 edition = "2024"
-description = "Deterministic, streaming-safe chunking and targeted extraction for AncestryDNA-style raw genotype files"
+description = "Deterministic, privacy-conscious chunking and targeted extraction for AncestryDNA-style raw genotype files"
 license = "MIT"
 repository = "https://github.com/Tralalerotralala-png/genome-splitter"
 readme = "README.md"
@@ -15,6 +15,8 @@ blake3 = "1.8"
 clap = { version = "4.5", features = ["derive"] }
 console = "0.15"
 indicatif = "0.17"
+serde = { version = "1.0", features = ["derive"] }
+serde_json = "1.0"
 thiserror = "2.0"
 
 [dev-dependencies]

@@ -91,14 +91,7 @@ fn run_command(
     })?;
     progress.finish_and_clear();
     if json {
-        println!(
-            "{{\"input\":\"{}\",\"rows\":{},\"chunks\":{},\"max_chunk_bytes\":{},\"digest\":\"{}\"}}",
-            summary.input_name,
-            summary.total_rows,
-            summary.chunk_count,
-            summary.max_chunk_bytes,
-            summary.raw_digest
-        );
+        println!("{}", serde_json::to_string(&summary)?);
     } else {
         println!(
             "{}",
@@ -108,6 +101,7 @@ fn run_command(
         println!("  ✓ {} chunks written", summary.chunk_count);
         println!("  ✓ largest chunk: {} bytes", summary.max_chunk_bytes);
         println!("  ✓ digest: {}", summary.raw_digest);
+        println!("  ✓ manifest: genome_manifest.json");
         println!("  ✓ integrity: zero dropped or writer-duplicated rows");
     }
     Ok(())
@@ -124,27 +118,50 @@ fn validate_command(input: &Path, output: &Path, max_bytes: usize) -> Result<()>
                 .extension()
                 .is_some_and(|extension| extension.eq_ignore_ascii_case("txt"))
         {
-            let text = std::fs::read_to_string(entry.path())?;
-            let fields: Vec<_> = text.lines().take(1).collect();
-            if fields.is_empty() || text.len() > max_bytes {
+            let bytes = std::fs::read(entry.path())?;
+            let digest = blake3::hash(&bytes).to_hex().to_string();
+            let text = String::from_utf8(bytes)?;
+            if text.len() > max_bytes {
                 anyhow::bail!("invalid chunk {name}");
             }
-            let _ = fields;
-            let parts: Vec<_> = text.lines().skip(2).collect();
+            let mut lines = text.lines();
+            let header = lines
+                .next()
+                .ok_or_else(|| anyhow::anyhow!("empty chunk {name}"))?;
+            let columns = lines
+                .next()
+                .ok_or_else(|| anyhow::anyhow!("chunk {name} is missing its column header"))?;
+            if columns != "rsid\tchr\tpos\tgt" {
+                anyhow::bail!("chunk {name} has an invalid column header");
+            }
+            let (header_filename, chromosome, start_position, end_position, snp_count) =
+                genome_splitter::parse_header_line(header)?;
+            if header_filename != name {
+                anyhow::bail!("chunk {name} metadata names {header_filename}");
+            }
+            let parts: Vec<_> = lines.collect();
             let first = parts
                 .first()
                 .ok_or_else(|| anyhow::anyhow!("empty chunk {name}"))?;
             let last = parts.last().unwrap_or(first);
-            let chromosome = first.split('\t').nth(1).unwrap_or("0").parse::<u8>()?;
-            let start_position = first.split('\t').nth(2).unwrap_or("0").parse::<u64>()?;
-            let end_position = last.split('\t').nth(2).unwrap_or("0").parse::<u64>()?;
+            let data_chromosome = first.split('\t').nth(1).unwrap_or("0").parse::<u8>()?;
+            let data_start_position = first.split('\t').nth(2).unwrap_or("0").parse::<u64>()?;
+            let data_end_position = last.split('\t').nth(2).unwrap_or("0").parse::<u64>()?;
+            if chromosome.code() != data_chromosome
+                || start_position != data_start_position
+                || end_position != data_end_position
+                || snp_count != parts.len()
+            {
+                anyhow::bail!("chunk {name} metadata does not match its data");
+            }
             chunks.push(genome_splitter::ChunkInfo {
                 filename: name,
-                chromosome: genome_splitter::Chromosome::from_code(chromosome)?,
+                chromosome,
                 start_position,
                 end_position,
-                snp_count: parts.len(),
+                snp_count,
                 size_bytes: text.len(),
+                digest,
             });
         }
     }

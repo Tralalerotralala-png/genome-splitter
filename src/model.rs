@@ -1,9 +1,11 @@
 use std::cmp::Ordering;
 use std::fmt::{Display, Formatter};
 
+use serde::Serialize;
+
 use crate::Error;
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize)]
 pub struct Chromosome(u8);
 
 impl Chromosome {
@@ -34,6 +36,25 @@ impl Chromosome {
             26 => "MT".to_owned(),
             code => code.to_string(),
         }
+    }
+
+    /// Parse the human-readable chromosome label used in chunk headers.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error when the label is not one of `1`–`26`, `X`, `Y`,
+    /// `PAR`, or `MT`.
+    pub fn from_label(label: &str) -> Result<Self, Error> {
+        let code = match label {
+            "X" => 23,
+            "Y" => 24,
+            "PAR" => 25,
+            "MT" => 26,
+            value => value
+                .parse::<u8>()
+                .map_err(|_| Error::InvalidInput(format!("invalid chromosome label {value}")))?,
+        };
+        Self::from_code(code)
     }
 
     #[must_use]

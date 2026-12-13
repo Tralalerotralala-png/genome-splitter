@@ -3,9 +3,11 @@ use std::fmt::Write as _;
 use std::fs;
 use std::path::Path;
 
+use serde::Serialize;
+
 use crate::{Error, SnpRecord};
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, Serialize)]
 pub struct ExtractionSummary {
     pub traits_found: usize,
     pub traits_missing: usize,

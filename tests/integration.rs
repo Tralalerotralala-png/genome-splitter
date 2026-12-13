@@ -1,4 +1,5 @@
-use std::fs;
+use std::fs::{self, OpenOptions};
+use std::io::Write;
 
 use genome_splitter::{DEFAULT_MAX_CHUNK_BYTES, RunOptions, parse_raw_file, run};
 
@@ -19,9 +20,51 @@ fn synthetic_run_is_sorted_and_complete() {
     assert!(summary.max_chunk_bytes < DEFAULT_MAX_CHUNK_BYTES);
     let index = fs::read_to_string(output.join("INDEX_genome_chunks.md")).expect("index");
     assert!(index.contains("Result: **PASS**"));
+    let manifest = fs::read_to_string(output.join("genome_manifest.json")).expect("manifest");
+    assert!(manifest.contains("\"schema_version\": 1"));
+    assert!(manifest.contains("\"digest\":"));
     let first_chunk = fs::read_to_string(output.join("chr01_p01.txt")).expect("chunk");
     assert!(first_chunk.contains("rs100\t1\t10\tAA"));
     assert!(first_chunk.contains("rs150\t1\t15\tGA"));
+}
+
+#[test]
+fn chunk_header_parser_rejects_metadata_drift() {
+    let parsed = genome_splitter::parse_header_line(
+        "# AncestryDNA V2.0 GRCh37+ | Chunk: chr01_p01.txt | Chr: 1 | Pos: 10-15 | SNPs: 2",
+    )
+    .expect("valid header");
+    assert_eq!(parsed.0, "chr01_p01.txt");
+    assert_eq!(parsed.1.code(), 1);
+    assert_eq!(parsed.2, 10);
+    assert_eq!(parsed.3, 15);
+    assert_eq!(parsed.4, 2);
+    assert!(genome_splitter::parse_header_line("# broken").is_err());
+}
+
+#[test]
+fn chunk_digest_detects_tampering() {
+    let temp = tempfile::tempdir().expect("tempdir");
+    let output = temp.path().join("out");
+    fs::create_dir_all(&output).expect("output dir");
+    let input = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("fixtures/synthetic_raw.txt");
+    let parsed = parse_raw_file(&input).expect("parse");
+    let chunks = genome_splitter::write_chunks(
+        &output,
+        &parsed.records,
+        &genome_splitter::ChunkOptions {
+            max_bytes: DEFAULT_MAX_CHUNK_BYTES,
+        },
+    )
+    .expect("write chunks");
+    let mut file = OpenOptions::new()
+        .append(true)
+        .open(output.join(&chunks[0].filename))
+        .expect("open chunk");
+    file.write_all(b"tamper").expect("tamper chunk");
+    let error = genome_splitter::validate_written_chunks(&output, &parsed.records, &chunks)
+        .expect_err("tampered chunk must fail validation");
+    assert!(error.to_string().contains("digest changed"));
 }
 
 #[test]
