@@ -147,6 +147,7 @@ pub fn parse_header_line(line: &str) -> Result<(String, Chromosome, u64, u64, us
         .strip_prefix("Chunk: ")
         .filter(|value| !value.is_empty())
         .ok_or_else(|| Error::Validation("chunk header is missing its filename".to_owned()))?;
+    validate_chunk_filename(filename)?;
     let chromosome = parts[2]
         .strip_prefix("Chr: ")
         .ok_or_else(|| Error::Validation("chunk header is missing its chromosome".to_owned()))
@@ -175,6 +176,22 @@ pub fn parse_header_line(line: &str) -> Result<(String, Chromosome, u64, u64, us
         end_position,
         snp_count,
     ))
+}
+
+pub(crate) fn validate_chunk_filename(filename: &str) -> Result<(), Error> {
+    let path = Path::new(filename);
+    if filename.is_empty()
+        || path.is_absolute()
+        || path.components().count() != 1
+        || !path
+            .extension()
+            .is_some_and(|extension| extension.eq_ignore_ascii_case("txt"))
+    {
+        return Err(Error::Validation(format!(
+            "unsafe chunk filename {filename:?}"
+        )));
+    }
+    Ok(())
 }
 
 fn write_index(output_dir: &Path, total_rows: usize, chunks: &[ChunkInfo]) -> Result<(), Error> {

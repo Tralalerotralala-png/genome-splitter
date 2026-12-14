@@ -40,6 +40,12 @@ fn chunk_header_parser_rejects_metadata_drift() {
     assert_eq!(parsed.3, 15);
     assert_eq!(parsed.4, 2);
     assert!(genome_splitter::parse_header_line("# broken").is_err());
+    assert!(
+        genome_splitter::parse_header_line(
+            "# AncestryDNA V2.0 GRCh37+ | Chunk: ../escape.txt | Chr: 1 | Pos: 10-15 | SNPs: 2"
+        )
+        .is_err()
+    );
 }
 
 #[test]
