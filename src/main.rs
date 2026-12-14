@@ -4,19 +4,21 @@ use anyhow::Result;
 use clap::{Parser, Subcommand};
 use console::style;
 use genome_splitter::{
-    DEFAULT_MAX_CHUNK_BYTES, RunOptions, parse_raw_file, run, validate_written_chunks,
+    DEFAULT_MAX_CHUNK_BYTES, RunOptions, run, validate_output_dir,
 };
 use indicatif::{ProgressBar, ProgressStyle};
 
 #[derive(Debug, Parser)]
+@
 #[command(
     name = "genome-splitter",
     version,
-    about = "Deterministic, privacy-conscious genome chunking and SNP extraction"
+    about = "Deterministic, privacy-conscious genome chunking and SNP extraction",
+    arg_required_else_help = true
 )]
 struct Cli {
     #[command(subcommand)]
-    command: Option<Command>,
+    command: Command,
 }
 
 #[derive(Debug, Subcommand)]
@@ -48,13 +50,7 @@ enum Command {
 
 fn main() -> Result<()> {
     let cli = Cli::parse();
-    match cli.command.unwrap_or(Command::Run {
-        input: PathBuf::from("AncestryDNA_raw.txt"),
-        output: PathBuf::from("genome-derived"),
-        max_bytes: DEFAULT_MAX_CHUNK_BYTES,
-        no_extract: false,
-        json: false,
-    }) {
+    match cli.command {
         Command::Run {
             input,
             output,
@@ -77,12 +73,17 @@ fn run_command(
     no_extract: bool,
     json: bool,
 ) -> Result<()> {
-    let progress = ProgressBar::new_spinner();
-    progress.set_style(
-        ProgressStyle::with_template("{spinner:.cyan} {msg}")?.tick_chars("⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏ "),
-    );
-    progress.enable_steady_tick(std::time::Duration::from_millis(90));
-    progress.set_message("Parsing and sorting records…");
+    let progress = if json {
+        ProgressBar::hidden()
+    } else {
+        let pb = ProgressBar::new_spinner();
+        pb.set_style(
+            ProgressStyle::with_template("{spinner:.cyan} {msg}")?.tick_chars("⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏ "),
+        );
+        pb.enable_steady_tick(std::time::Duration::from_millis(90));
+        pb.set_message("Parsing and sorting records…");
+        pb
+    };
     let summary = run(&RunOptions {
         input,
         output_dir: output,
@@ -108,65 +109,8 @@ fn run_command(
 }
 
 fn validate_command(input: &Path, output: &Path, max_bytes: usize) -> Result<()> {
-    let parsed = parse_raw_file(input)?;
-    let mut chunks = Vec::new();
-    for entry in std::fs::read_dir(output)? {
-        let entry = entry?;
-        let name = entry.file_name().to_string_lossy().into_owned();
-        if name.starts_with("chr")
-            && Path::new(&name)
-                .extension()
-                .is_some_and(|extension| extension.eq_ignore_ascii_case("txt"))
-        {
-            let bytes = std::fs::read(entry.path())?;
-            let digest = blake3::hash(&bytes).to_hex().to_string();
-            let text = String::from_utf8(bytes)?;
-            if text.len() > max_bytes {
-                anyhow::bail!("invalid chunk {name}");
-            }
-            let mut lines = text.lines();
-            let header = lines
-                .next()
-                .ok_or_else(|| anyhow::anyhow!("empty chunk {name}"))?;
-            let columns = lines
-                .next()
-                .ok_or_else(|| anyhow::anyhow!("chunk {name} is missing its column header"))?;
-            if columns != "rsid\tchr\tpos\tgt" {
-                anyhow::bail!("chunk {name} has an invalid column header");
-            }
-            let (header_filename, chromosome, start_position, end_position, snp_count) =
-                genome_splitter::parse_header_line(header)?;
-            if header_filename != name {
-                anyhow::bail!("chunk {name} metadata names {header_filename}");
-            }
-            let parts: Vec<_> = lines.collect();
-            let first = parts
-                .first()
-                .ok_or_else(|| anyhow::anyhow!("empty chunk {name}"))?;
-            let last = parts.last().unwrap_or(first);
-            let data_chromosome = first.split('\t').nth(1).unwrap_or("0").parse::<u8>()?;
-            let data_start_position = first.split('\t').nth(2).unwrap_or("0").parse::<u64>()?;
-            let data_end_position = last.split('\t').nth(2).unwrap_or("0").parse::<u64>()?;
-            if chromosome.code() != data_chromosome
-                || start_position != data_start_position
-                || end_position != data_end_position
-                || snp_count != parts.len()
-            {
-                anyhow::bail!("chunk {name} metadata does not match its data");
-            }
-            chunks.push(genome_splitter::ChunkInfo {
-                filename: name,
-                chromosome,
-                start_position,
-                end_position,
-                snp_count,
-                size_bytes: text.len(),
-                digest,
-            });
-        }
-    }
-    chunks.sort_by(|left, right| left.filename.cmp(&right.filename));
-    validate_written_chunks(output, &parsed.records, &chunks)?;
-    println!("{}", style("VALIDATION PASS").green().bold());
+    validate_output_dir(input, output, max_bytes)?;
+    println!("{}", style("GENOME SPLITTER / VALIDATION SUCCESS").green().bold());
+    println!("  ✓ all chunks match raw input records and checksums");
     Ok(())
 }
