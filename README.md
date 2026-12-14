@@ -15,46 +15,31 @@ It is designed around a strict privacy boundary:
 - clinical and pharmacogenomic outputs are research-oriented extracts, not
   diagnoses or treatment instructions.
 
+## Prerequisites
+
+- Rust **1.85+** (uses 2024 edition)
+
 ## Quick start
 
 ```powershell
-cargo run --release -- run .\AncestryDNA_raw.txt .\genome-derived
-cargo run --release -- validate .\AncestryDNA_raw.txt .\genome-derived
+cargo run --release -- run .	eam_raw.txt .ormula-derived
+cargo run --release -- validate .	eam_raw.txt .ormula-derived
 ```
 
-The output directory contains:
+## CLI Configuration & Bounds
 
-- `chr01_p01.txt` … `chr26_MT_pNN.txt`: compact, searchable chunks;
-- `INDEX_genome_chunks.md`: file table and row-count integrity proof;
-- `genome_manifest.json`: machine-readable run metadata and per-chunk BLAKE3 digests;
-- `beyond_health_traits_extract.txt`: non-clinical trait-oriented panel;
-- `extended_clinical_pgx_extract.txt`: clearly labelled research/PGx panel;
-- `genome_summary_stats.md`: derived counts and panel coverage.
+- `--max-bytes`: Maximum byte size per chunk file. Default is `358400` (350 KiB); minimum enforced limit is `64` bytes.
 
-Use `--max-bytes` to choose a smaller ceiling for stricter indexing limits,
-or `--no-extract` when only chunks are needed. `--json` prints a compact
-machine-readable run summary for automation.
+## Output Formats & Schemas
 
-## Input contract
-
-The parser accepts five tab-delimited columns:
+Each chunk file begins with a metadata header followed by the standard 4-column TSV header:
 
 ```text
-rsid    chromosome    position    allele1    allele2
+# AncestryDNA V2.0 GRCh37+ | Chunk: chr01_p01.txt | Chr: 1 | Pos: 752566-1002345 | SNPs: 420
+rsid	chr	pos	gt
 ```
 
-Chromosome codes `1`–`26` map to `1`–`22`, `X`, `Y`, `PAR`, and `MT`.
-Comment lines and a single header row are accepted. Invalid rows fail loudly;
-there are no silent defaults.
-
-## Verification model
-
-Records are sorted by chromosome, position, rsID, and alleles before writing.
-The writer then re-reads every chunk and compares it with the sorted input.
-The index and summary report both expose the total row count, chunk sum, and
-largest chunk size. The JSON manifest adds a stable per-chunk BLAKE3 check and
-the sorted-record digest without publishing the genome itself. `validate`
-re-parses chunk metadata and verifies that each header agrees with its data.
+`genome_manifest.json` provides machine-readable run metadata, input digest, and per-chunk BLAKE3 checksums.
 
 ## Development
 
@@ -63,21 +48,3 @@ cargo fmt --all -- --check
 cargo test --all-targets
 cargo clippy --all-targets --all-features -- -D warnings
 ```
-
-The fixture data under `fixtures/` is synthetic and contains no personal
-genome data. Keep real raw files outside the repository and add them to the
-local ignore file before running experiments.
-
-## Scope and safety
-
-This project is a file-format and extraction utility. It does not interpret
-genotypes, provide medical advice, or validate clinical claims. Confirm any
-health or medication decision with a qualified professional and a current
-clinical source.
-
-## Support
-
-If this utility is useful, optional support for general open-source
-development is welcome through [Ko-fi](https://ko-fi.com/jukenews). Donations
-are voluntary and never required.
-
