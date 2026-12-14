@@ -74,9 +74,22 @@ pub fn run(options: &RunOptions) -> Result<RunSummary, Error> {
             "max chunk size must be at least 64 bytes".to_owned(),
         ));
     }
-    let parsed = parse_raw_file(&options.input)?;
     fs::create_dir_all(&options.output_dir)?;
+    if options.output_dir.exists() {
+        for entry in fs::read_dir(&options.output_dir)? {
+            let entry = entry?;
+            let path = entry.path();
+            if path.is_file() {
+                if let Some(name) = path.file_name().and_then(|n| n.to_str()) {
+                    if name.starts_with("chr") && name.ends_with(".txt") {
+                        let _ = fs::remove_file(path);
+                    }
+                }
+            }
+        }
+    }
 
+    let parsed = parse_raw_file(&options.input)?;
     let chunk_options = ChunkOptions {
         max_bytes: options.max_chunk_bytes,
     };
@@ -114,6 +127,88 @@ pub fn run(options: &RunOptions) -> Result<RunSummary, Error> {
     Ok(summary)
 }
 
+/// Validate an output directory against raw input records and discovery metadata.
+pub fn validate_output_dir(
+    input: &Path,
+    output_dir: &Path,
+    max_bytes: usize,
+) -> Result<Vec<ChunkInfo>, Error> {
+    let parsed = parse_raw_file(input)?;
+    let mut chunks = discover_chunks(output_dir, max_bytes)?;
+    chunks.sort_by(|a, b| a.filename.cmp(&b.filename));
+    validate_written_chunks(output_dir, &parsed.records, &chunks)?;
+    Ok(chunks)
+}
+
+fn discover_chunks(output_dir: &Path, max_bytes: usize) -> Result<Vec<ChunkInfo>, Error> {
+    let mut chunks = Vec::new();
+    if !output_dir.exists() {
+        return Ok(chunks);
+    }
+    for entry in fs::read_dir(output_dir)? {
+        let entry = entry?;
+        let name = entry.file_name().to_string_lossy().into_owned();
+        if name.starts_with("chr")
+            && Path::new(&name)
+                .extension()
+                .is_some_and(|extension| extension.eq_ignore_ascii_case("txt"))
+        {
+            let metadata = entry.metadata()?;
+            let file_len = metadata.len();
+            if file_len > u64::try_from(max_bytes).unwrap_or(u64::MAX) {
+                return Err(Error::Validation(format!(
+                    "invalid chunk {name}: size {file_len} exceeds {max_bytes} bytes"
+                )));
+            }
+            let bytes = fs::read(entry.path())?;
+            let digest = blake3::hash(&bytes).to_hex().to_string();
+            let text = String::from_utf8(bytes)
+                .map_err(|_| Error::Validation(format!("{} is not valid UTF-8", name)))?;
+            let mut lines = text.lines();
+            let header = lines
+                .next()
+                .ok_or_else(|| Error::Validation(format!("empty chunk {name}")))?;
+            let columns = lines
+                .next()
+                .ok_or_else(|| Error::Validation(format!("chunk {name} is missing its column header")))?;
+            if columns != crate::chunk::COLUMN_HEADER.trim_end() {
+                return Err(Error::Validation(format!("chunk {name} has an invalid column header")));
+            }
+            let (header_filename, chromosome, start_position, end_position, snp_count) =
+                parse_header_line(header)?;
+            if header_filename != name {
+                return Err(Error::Validation(format!("chunk {name} metadata names {header_filename}")));
+            }
+            let parts: Vec<_> = lines.collect();
+            if parts.is_empty() {
+                return Err(Error::Validation(format!("empty chunk {name}")))?;
+            }
+            let first = parts[0];
+            let last = parts[parts.len() - 1];
+            let data_chromosome = first.split('\t').nth(1).unwrap_or("0").parse::<u8>().unwrap_or(0);
+            let data_start_position = first.split('\t').nth(2).unwrap_or("0").parse::<u64>().unwrap_or(0);
+            let data_end_position = last.split('\t').nth(2).unwrap_or("0").parse::<u64>().unwrap_or(0);
+            if chromosome.code() != data_chromosome
+                || start_position != data_start_position
+                || end_position != data_end_position
+                || snp_count != parts.len()
+            {
+                return Err(Error::Validation(format!("chunk {name} metadata does not match its data")));
+            }
+            chunks.push(ChunkInfo {
+                filename: name,
+                chromosome,
+                start_position,
+                end_position,
+                snp_count,
+                size_bytes: text.len(),
+                digest,
+            });
+        }
+    }
+    Ok(chunks)
+}
+
 /// Re-read generated chunks and prove that they contain the sorted input exactly once.
 ///
 /// # Errors
@@ -130,7 +225,13 @@ pub fn validate_written_chunks(
         let path = output_dir.join(&chunk.filename);
         let bytes = fs::read(&path)?;
         let digest = blake3::hash(&bytes).to_hex().to_string();
-        if !chunk.digest.is_empty() && digest != chunk.digest {
+        if chunk.digest.is_empty() {
+            return Err(Error::Validation(format!(
+                "{} has an empty digest",
+                chunk.filename
+            )));
+        }
+        if digest != chunk.digest {
             return Err(Error::Validation(format!(
                 "{} digest changed after writing",
                 chunk.filename
@@ -163,7 +264,7 @@ pub fn validate_written_chunks(
                 chunk.filename
             )));
         }
-        if lines.next() != Some("rsid\tchr\tpos\tgt") {
+        if lines.next() != Some(crate::chunk::COLUMN_HEADER.trim_end()) {
             return Err(Error::Validation(format!(
                 "{} is missing its four-column header",
                 chunk.filename
@@ -184,24 +285,41 @@ pub fn validate_written_chunks(
             let position = fields[2].parse::<u64>().map_err(|_| {
                 Error::Validation(format!("{} has invalid position", chunk.filename))
             })?;
-            let (a1, a2) = split_genotype(fields[3]).ok_or_else(|| {
-                Error::Validation(format!("{} has invalid genotype", chunk.filename))
-            })?;
-            observed.push(SnpRecord::new(
-                fields[0].to_owned(),
-                Chromosome::from_code(chromosome)?,
+            let record = SnpRecord {
+                rsid: fields[0].to_owned(),
+                chromosome: Chromosome::from_code(chromosome)?,
                 position,
-                a1,
-                a2,
-            ));
+                allele1: fields[3].chars().next().ok_or_else(|| {
+                    Error::Validation(format!("{} has missing allele", chunk.filename))
+                })?,
+                allele2: fields[3].chars().nth(1).unwrap_or(' '),
+            };
+            observed.push(record);
         }
     }
-    if observed != records {
-        return Err(Error::Validation(
-            "chunk records differ from the deterministic sorted input".to_owned(),
-        ));
+    if observed.len() != records.len() {
+        return Err(Error::Validation(format!(
+            "chunk record count mismatch: expected {}, found {}",
+            records.len(),
+            observed.len()
+        )));
+    }
+    for (index, (expected, found)) in records.iter().zip(observed.iter()).enumerate() {
+        if expected != found {
+            return Err(Error::Validation(format!(
+                "record mismatch at sorted index {index}: expected {expected:?}, found {found:?}"
+            )));
+        }
     }
     Ok(())
+}
+
+fn digest_records(records: &[SnpRecord]) -> String {
+    let mut hasher = blake3::Hasher::new();
+    for record in records {
+        hasher.update(record.canonical_line().as_bytes());
+    }
+    hasher.finalize().to_hex().to_string()
 }
 
 fn write_manifest(
@@ -209,9 +327,10 @@ fn write_manifest(
     summary: &RunSummary,
     chunks: &[ChunkInfo],
 ) -> Result<(), Error> {
+    let path = output_dir.join("genome_manifest.json");
     let manifest = IntegrityManifest {
         schema_version: 1,
-        generator: env!("CARGO_PKG_NAME"),
+        generator: "genome-splitter",
         input_filename: &summary.input_name,
         total_rows: summary.total_rows,
         max_chunk_bytes: summary.max_chunk_bytes,
@@ -219,27 +338,8 @@ fn write_manifest(
         chunks,
         extraction: summary.extraction.as_ref(),
     };
-    let bytes = serde_json::to_vec_pretty(&manifest)
-        .map_err(|error| Error::Validation(format!("manifest serialization failed: {error}")))?;
-    fs::write(output_dir.join("genome_manifest.json"), bytes)?;
+    let content = serde_json::to_string_pretty(&manifest)
+        .map_err(|err| Error::Validation(err.to_string()))?;
+    fs::write(path, content)?;
     Ok(())
-}
-
-fn split_genotype(genotype: &str) -> Option<(String, String)> {
-    let mut chars = genotype.chars();
-    let a1 = chars.next()?.to_string();
-    let a2 = chars.next()?.to_string();
-    if chars.next().is_some() {
-        None
-    } else {
-        Some((a1, a2))
-    }
-}
-
-pub(crate) fn digest_records(records: &[SnpRecord]) -> String {
-    let mut hasher = blake3::Hasher::new();
-    for record in records {
-        hasher.update(record.canonical_line().as_bytes());
-    }
-    hasher.finalize().to_hex().to_string()
 }
