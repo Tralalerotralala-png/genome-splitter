@@ -13,9 +13,11 @@
 *.txt
 !fixtures/*.txt
 *.tsv
+*.csv
+*.zip
+*.gz
 *.vcf
 *.vcf.gz
 *.log
 .env
 .DS_Store
-
