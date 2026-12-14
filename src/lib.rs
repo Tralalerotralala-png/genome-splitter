@@ -127,6 +127,7 @@ pub fn validate_written_chunks(
 ) -> Result<(), Error> {
     let mut observed = Vec::with_capacity(records.len());
     for chunk in chunks {
+        crate::chunk::validate_chunk_filename(&chunk.filename)?;
         let path = output_dir.join(&chunk.filename);
         let bytes = fs::read(&path)?;
         let digest = blake3::hash(&bytes).to_hex().to_string();
