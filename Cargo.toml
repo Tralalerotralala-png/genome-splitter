@@ -1,7 +1,7 @@
 [package]
 license-file = "LICENSE"
 name = "genome-splitter"
-version = "0.1.0"
+version = "0.1.2"
 edition = "2024"
 description = "Deterministic, privacy-conscious chunking and targeted extraction for AncestryDNA-style raw genotype files"
 repository = "https://github.com/Tralalerotralala-png/genome-splitter"
