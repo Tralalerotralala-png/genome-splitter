@@ -1,9 +1,9 @@
 [package]
+license-file = "LICENSE"
 name = "genome-splitter"
 version = "0.1.0"
 edition = "2024"
 description = "Deterministic, privacy-conscious chunking and targeted extraction for AncestryDNA-style raw genotype files"
-license = "MIT"
 repository = "https://github.com/Tralalerotralala-png/genome-splitter"
 readme = "README.md"
 keywords = ["genomics", "ancestrydna", "parser", "cli", "privacy"]
