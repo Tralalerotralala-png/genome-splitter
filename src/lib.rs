@@ -76,6 +76,15 @@ pub fn run(options: &RunOptions) -> Result<RunSummary, Error> {
     }
     let parsed = parse_raw_file(&options.input)?;
     fs::create_dir_all(&options.output_dir)?;
+    if fs::read_dir(&options.output_dir)?
+        .next()
+        .transpose()?
+        .is_some()
+    {
+        return Err(Error::InvalidInput(
+            "output directory must be empty; choose a new destination".to_owned(),
+        ));
+    }
 
     let chunk_options = ChunkOptions {
         max_bytes: options.max_chunk_bytes,

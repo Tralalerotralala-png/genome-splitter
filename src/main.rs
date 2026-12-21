@@ -25,7 +25,7 @@ enum Command {
     Run {
         /// Input AncestryDNA-style tab-delimited file.
         input: PathBuf,
-        /// Destination directory for derived files.
+        /// New or empty destination directory for derived files.
         output: PathBuf,
         /// Maximum byte size for every chunk file.
         #[arg(long, default_value_t = DEFAULT_MAX_CHUNK_BYTES)]
@@ -154,18 +154,28 @@ fn validate_command(input: &Path, output: &Path, max_bytes: usize) -> Result<()>
             {
                 anyhow::bail!("chunk {name} metadata does not match its data");
             }
-            chunks.push(genome_splitter::ChunkInfo {
-                filename: name,
-                chromosome,
-                start_position,
-                end_position,
-                snp_count,
-                size_bytes: text.len(),
-                digest,
-            });
+            let part = name
+                .strip_prefix(&format!("{}_p", chromosome.filename_label()))
+                .and_then(|suffix| suffix.strip_suffix(".txt"))
+                .and_then(|number| number.parse::<usize>().ok())
+                .filter(|part| *part > 0)
+                .ok_or_else(|| anyhow::anyhow!("invalid chunk filename {name}"))?;
+            chunks.push((
+                part,
+                genome_splitter::ChunkInfo {
+                    filename: name,
+                    chromosome,
+                    start_position,
+                    end_position,
+                    snp_count,
+                    size_bytes: text.len(),
+                    digest,
+                },
+            ));
         }
     }
-    chunks.sort_by(|left, right| left.filename.cmp(&right.filename));
+    chunks.sort_unstable_by_key(|(part, chunk)| (chunk.chromosome, *part));
+    let chunks: Vec<_> = chunks.into_iter().map(|(_, chunk)| chunk).collect();
     validate_written_chunks(output, &parsed.records, &chunks)?;
     println!("{}", style("VALIDATION PASS").green().bold());
     Ok(())

@@ -114,3 +114,52 @@ fn multi_character_alleles_fail_before_writing() {
     let error = parse_raw_file(&input).expect_err("multi-character allele must fail");
     assert!(error.to_string().contains("single-character allele"));
 }
+
+#[test]
+fn rerun_refuses_to_modify_existing_output() {
+    let temp = tempfile::tempdir().expect("tempdir");
+    let input = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("fixtures/synthetic_raw.txt");
+    let mut options = RunOptions {
+        input,
+        output_dir: temp.path().join("out"),
+        max_chunk_bytes: DEFAULT_MAX_CHUNK_BYTES,
+        write_extracts: true,
+    };
+    run(&options).expect("first run");
+    let manifest = options.output_dir.join("genome_manifest.json");
+    let before = fs::read(&manifest).expect("original manifest");
+    options.write_extracts = false;
+    let error = run(&options).expect_err("nonempty output must be rejected");
+    assert!(error.to_string().contains("output directory must be empty"));
+    assert_eq!(fs::read(manifest).expect("preserved manifest"), before);
+}
+
+#[test]
+fn cli_validates_three_digit_chunk_numbers() {
+    use std::fmt::Write as _;
+    use std::process::Command;
+
+    let temp = tempfile::tempdir().expect("tempdir");
+    let input = temp.path().join("synthetic.tsv");
+    let output = temp.path().join("out");
+    let mut data = String::from("rsid\tchromosome\tposition\tallele1\tallele2\n");
+    for i in 1..=150 {
+        writeln!(data, "rs{i:06}\t1\t{i}\tA\tA").expect("synthetic row");
+    }
+    fs::write(&input, data).expect("write synthetic input");
+    for command in ["run", "validate"] {
+        let result = Command::new(env!("CARGO_BIN_EXE_genome-splitter"))
+            .arg(command)
+            .arg(&input)
+            .arg(&output)
+            .args(["--max-bytes", "120"])
+            .output()
+            .expect("run CLI");
+        assert!(
+            result.status.success(),
+            "{}",
+            String::from_utf8_lossy(&result.stderr)
+        );
+        assert!(output.join("chr01_p100.txt").is_file());
+    }
+}

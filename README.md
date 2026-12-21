@@ -22,7 +22,17 @@ cargo run --release -- run .\AncestryDNA_raw.txt .\genome-derived
 cargo run --release -- validate .\AncestryDNA_raw.txt .\genome-derived
 ```
 
+<!-- coderabbit-ai-generated:v1 -->
+
+<!-- coderabbit-ai-generated-section:v1:360aa1557bcc0d7ccfe18c9a3115d413b28c328d5872475a6bdcbcf60db76ced -->
+
+Choose a new or empty output directory for each run. A nonempty
+directory is rejected before any output is written, so earlier results
+stay intact.
+
 The output directory contains:
+
+<!-- /coderabbit-ai-generated:v1 -->
 
 - `chr01_p01.txt` … `chr26_MT_pNN.txt`: compact, searchable chunks;
 - `INDEX_genome_chunks.md`: file table and row-count integrity proof;
