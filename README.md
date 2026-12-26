@@ -88,7 +88,7 @@ clinical source.
 ## Support
 
 If this utility is useful, optional support for general open-source
-development is welcome through [Ko-fi](https://ko-fi.com/jukenews). Donations
+development is welcome through [Ko-fi](https://ko-fi.com/juke). Donations
 are voluntary and never required.
 
 - **[GoFundMe](https://gofund.me/267a0abd9)** — help me pay for my medical bills (optional and never required).
